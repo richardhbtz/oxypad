@@ -1,6 +1,17 @@
-use gpui::{canvas, div, fill, point, prelude::*, px, rgb, size, svg, AssetSource, Bounds, Div, Pixels, Point};
+use gpui::{canvas, div, fill, point, prelude::*, rgb, size, svg, AssetSource, Bounds, Div, Pixels, Point};
 use gpui::{SharedString, Stateful, Svg};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::{borrow::Cow, cell::Cell, rc::Rc};
+
+static SCALE: AtomicU32 = AtomicU32::new(100);
+
+pub fn set_scale(percent: u32) {
+    SCALE.store(percent, Relaxed);
+}
+
+pub fn px(value: f32) -> Pixels {
+    gpui::px(value * SCALE.load(Relaxed) as f32 / 100.0)
+}
 
 pub struct Theme {
     pub background: u32,
@@ -51,7 +62,7 @@ macro_rules! icons {
 
 icons! {
     "pencil-simple" "play" "pause" "stop" "skip-back" "skip-forward" "headphones" "microphone" "speaker-high" "speaker-slash"
-    "repeat" "queue" "plus" "trash" "music-notes" "keyboard" "moon" "sun"
+    "repeat" "queue" "plus" "trash" "music-notes" "keyboard" "gear-six" "moon" "sun"
 }
 
 pub struct Icons;

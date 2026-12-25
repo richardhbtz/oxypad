@@ -1,10 +1,11 @@
 #![windows_subsystem = "windows"]
 
 mod editor;
+mod settings;
 mod widgets;
 
 use gpui::{
-    div, prelude::*, px, rgb, size, App, Bounds, Context, ExternalPaths, FocusHandle, FontWeight,
+    div, prelude::*, rgb, size, App, Bounds, Context, ExternalPaths, FocusHandle, FontWeight,
     KeyDownEvent, MouseButton, MouseMoveEvent, PathPromptOptions, Pixels, Point, SharedString, TitlebarOptions, Window,
     WindowBounds, WindowOptions,
 };
@@ -19,7 +20,8 @@ use std::sync::{
     Arc, Mutex, MutexGuard,
 };
 use std::time::Duration;
-use widgets::{Icons, Theme, Track, DARK, LIGHT};
+use settings::Settings;
+use widgets::{px, set_scale, Icons, Theme, Track, DARK, LIGHT};
 
 const EXTENSIONS: [&str; 7] = ["mp3", "m4a", "aac", "wav", "flac", "ogg", "mp4"];
 const LENGTH_WIDTH: f32 = 64.;
@@ -50,6 +52,12 @@ enum Drag {
 }
 
 #[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Sounds,
+    Settings,
+}
+
+#[derive(Clone, Copy, PartialEq)]
 enum Capture {
     Row(usize),
     Editor,
@@ -66,6 +74,8 @@ struct Oxypad {
     hotkeys: Option<Hotkeys>,
     hotkeys_on: bool,
     capture: Option<Capture>,
+    settings: Settings,
+    page: Page,
     theme: &'static Theme,
     selected: usize,
     drag: Option<Drag>,
@@ -83,7 +93,7 @@ struct Oxypad {
 }
 
 impl Oxypad {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(settings: Settings, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut message = String::new();
         let list = soundlist::own_path()
             .and_then(|p| soundlist::load(&p))
@@ -97,6 +107,7 @@ impl Oxypad {
             }
         };
         let player = Arc::new(Mutex::new(Player::new(list, speaker, Some(-18.0), 1.0)));
+        player.lock().unwrap().set_overlap(!settings.stop_current);
         let message = Arc::new(Mutex::new(message));
         let outputs = Arc::new(Outputs { speakers: true.into(), mic: true.into() });
 
@@ -134,7 +145,9 @@ impl Oxypad {
             hotkeys_on: true,
             capture: None,
             selected: 0,
-            theme: if theme_file().is_some_and(|f| f.exists()) { &LIGHT } else { &DARK },
+            theme: if settings.light { &LIGHT } else { &DARK },
+            settings,
+            page: Page::Sounds,
             drag: None,
             editor: None,
             queue: VecDeque::new(),
@@ -324,6 +337,14 @@ impl Oxypad {
         if self.editor.is_some() {
             return self.editor_key(e, cx);
         }
+        if self.page == Page::Settings {
+            match e.keystroke.key.as_str() {
+                "escape" => self.show(Page::Sounds, cx),
+                "space" => self.run(Action::PlayPause, cx),
+                _ => {}
+            }
+            return;
+        }
         let last = self.player().list.len().saturating_sub(1);
         match e.keystroke.key.as_str() {
             "enter" => self.run(Action::Play, cx),
@@ -343,17 +364,6 @@ impl Oxypad {
         };
         if other.load(Relaxed) {
             this.fetch_xor(true, Relaxed);
-        }
-    }
-
-    fn toggle_theme(&mut self) {
-        let light = std::ptr::eq(self.theme, &DARK);
-        self.theme = if light { &LIGHT } else { &DARK };
-        if let Some(file) = theme_file() {
-            let _ = match light {
-                true => file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&file, "")),
-                false => std::fs::remove_file(&file),
-            };
         }
     }
 
@@ -413,6 +423,7 @@ impl Oxypad {
     fn sidebar(&self, count: usize, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
         let hotkeys_on = self.hotkeys_on;
+        let settings = self.page == Page::Settings;
         let entry = |id: &'static str, icon: &'static str, color: u32, label: &'static str| {
             div()
                 .id(id)
@@ -437,9 +448,9 @@ impl Oxypad {
             .p_3()
             .bg(rgb(t.panel))
             .child(
-                entry("sounds", "music-notes", t.accent, "My Sounds")
-                    .bg(rgb(t.raised))
-                    .font_weight(FontWeight::SEMIBOLD)
+                entry("sounds", "music-notes", if settings { t.dim } else { t.accent }, "My Sounds")
+                    .when(!settings, |d| d.bg(rgb(t.raised)).font_weight(FontWeight::SEMIBOLD))
+                    .on_click(cx.listener(|this, _, _, cx| this.show(Page::Sounds, cx)))
                     .child(div().text_color(rgb(t.dim)).child(count.to_string())),
             )
             .child(entry("add", "plus", t.dim, "Add sounds").on_click(cx.listener(|this, _, _, cx| this.run(Action::Add, cx))))
@@ -460,6 +471,11 @@ impl Oxypad {
                         cx.notify();
                     }),
                 ),
+            )
+            .child(
+                entry("settings", "gear-six", if settings { t.accent } else { t.dim }, "Settings")
+                    .when(settings, |d| d.bg(rgb(t.raised)).font_weight(FontWeight::SEMIBOLD))
+                    .on_click(cx.listener(|this, _, _, cx| this.show(Page::Settings, cx))),
             )
     }
 
@@ -719,10 +735,6 @@ impl Oxypad {
     }
 }
 
-fn theme_file() -> Option<PathBuf> {
-    soundlist::own_path().ok().map(|p| p.with_file_name("light-theme"))
-}
-
 fn play(p: &mut Player, index: usize, outputs: &Outputs, message: &Mutex<String>) {
     let mic = outputs.mic.load(Relaxed);
     *message.lock().unwrap() = match p.play(index, outputs.speakers.load(Relaxed), mic) {
@@ -741,6 +753,7 @@ impl Render for Oxypad {
         if !window.is_window_active() {
             self.cancel_capture();
         }
+        window.set_rem_size(px(16.));
         let t = self.theme;
         let (list, status, index, position, duration) = {
             let p = self.player();
@@ -769,7 +782,10 @@ impl Render for Oxypad {
                     .flex_1()
                     .min_h_0()
                     .child(self.sidebar(list.len(), cx))
-                    .child(self.table(&list, active, cx)),
+                    .child(match self.page {
+                        Page::Sounds => self.table(&list, active, cx).into_any_element(),
+                        Page::Settings => self.settings_page(cx).into_any_element(),
+                    }),
             )
             .child(self.player_bar(title, position, duration, cx))
             .children(editor)
@@ -779,6 +795,8 @@ impl Render for Oxypad {
 fn main() {
     gpui_platform::application().with_assets(Icons).run(|cx: &mut App| {
         cx.on_window_closed(|cx, _| cx.quit()).detach();
+        let settings = Settings::load();
+        set_scale(settings.scale);
         let bounds = Bounds::centered(None, size(px(860.), px(560.)), cx);
         cx.open_window(
             WindowOptions {
@@ -787,7 +805,7 @@ fn main() {
                 titlebar: Some(TitlebarOptions { title: Some("Oxypad".into()), ..Default::default() }),
                 ..Default::default()
             },
-            |window, cx| cx.new(|cx| Oxypad::new(window, cx)),
+            |window, cx| cx.new(|cx| Oxypad::new(settings, window, cx)),
         )
         .detach_and_log_err(cx);
         cx.activate(true);

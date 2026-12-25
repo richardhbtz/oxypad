@@ -75,6 +75,19 @@ impl Sound {
         Sound { rate: self.rate, frames, lufs, peak, volume: edit.volume as f32 / 100.0 }
     }
 
+    pub fn layered(&self, gain: f32, under: &Sound, under_gain: f32, from_ms: u64) -> Sound {
+        let rest = under.convert(self.rate, 2, from_ms);
+        let mut frames: Vec<_> = rest.chunks_exact(2).map(|f| [f[0] * under_gain, f[1] * under_gain]).collect();
+        frames.resize(frames.len().max(self.frames.len()), [0.0; 2]);
+        for (out, new) in frames.iter_mut().zip(&self.frames) {
+            *out = [0, 1].map(|k| out[k] + new[k] * gain);
+        }
+        for s in frames.iter_mut().flatten() {
+            *s = s.clamp(-1.0, 1.0);
+        }
+        Sound { rate: self.rate, frames, lufs: None, peak: 1.0, volume: 1.0 }
+    }
+
     pub fn duration_ms(&self) -> u64 {
         self.frames.len() as u64 * 1000 / self.rate as u64
     }

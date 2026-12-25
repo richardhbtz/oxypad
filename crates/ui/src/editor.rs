@@ -1,7 +1,8 @@
+use crate::widgets::px;
 use crate::{clock, Capture, Drag, Oxypad, Track, EXTENSIONS};
 use oxypad::hotkeys::Key;
 use gpui::{
-    canvas, div, fill, point, prelude::*, px, rgb, rgba, size, Bounds, Context, FontWeight, KeyDownEvent, MouseButton,
+    canvas, div, fill, point, prelude::*, rgb, rgba, size, Bounds, Context, FontWeight, KeyDownEvent, MouseButton,
     MouseDownEvent, Pixels, Point,
 };
 use oxypad::player::Status;
@@ -427,14 +428,13 @@ impl Oxypad {
                         return;
                     }
                     let (start, end) = edit.range(length);
-                    let width = f32::from(b.size.width);
-                    let x_of = |ms: f32| b.origin.x + px(width * ms / length as f32);
+                    let x_of = |ms: f32| b.origin.x + b.size.width * (ms / length as f32);
                     let kept = Bounds::from_corners(
                         point(x_of(start as f32), b.origin.y),
                         point(x_of(end as f32), b.origin.y + b.size.height),
                     );
                     window.paint_quad(fill(kept, rgb(t.hover)));
-                    let bars = (width / 4.0) as usize;
+                    let bars = (b.size.width / px(4.)) as usize;
                     for i in 0..bars {
                         let ms = (i as f32 + 0.5) / bars as f32 * length as f32;
                         let inside = ms >= start as f32 && ms <= end as f32;
@@ -445,7 +445,7 @@ impl Oxypad {
                             true => edit.envelope(ms - start as f32, (end - start) as f32) * edit.volume as f32 / 100.0,
                             false => 1.0,
                         };
-                        let half = px((peak * gain).min(1.0) * (f32::from(b.size.height) / 2.0 - 8.0) + 1.0);
+                        let half = (b.size.height / 2.0 - px(8.)) * (peak * gain).min(1.0) + px(1.);
                         let bar = Bounds::new(
                             point(b.origin.x + px(i as f32 * 4.0 + 1.0), b.center().y - half),
                             size(px(2.), half * 2.0),

@@ -35,6 +35,7 @@ pub struct Player {
     previous: Option<usize>,
     volume: u32,
     muted: bool,
+    overlap: bool,
 }
 
 impl Player {
@@ -51,6 +52,7 @@ impl Player {
             previous: None,
             volume: 100,
             muted: false,
+            overlap: false,
         }
     }
 
@@ -72,7 +74,11 @@ impl Player {
         if self.index != Some(index) {
             self.previous = self.index.replace(index);
         }
-        self.begin(sound, to_speakers, to_mic);
+        let same_outputs = self.current.as_ref().is_some_and(|c| (c.to_speakers, c.to_mic) == (to_speakers, to_mic));
+        match self.overlap && same_outputs && self.status() == Status::Playing {
+            true => self.layer(sound, to_speakers, to_mic),
+            false => self.begin(sound, to_speakers, to_mic),
+        }
         Ok(())
     }
 
@@ -92,6 +98,17 @@ impl Player {
         }
     }
 
+    pub fn set_overlap(&mut self, on: bool) {
+        self.overlap = on;
+    }
+
+    fn layer(&mut self, sound: Arc<Sound>, to_speakers: bool, to_mic: bool) {
+        let position = self.position_ms();
+        let Some(c) = &self.current else { return };
+        let mixed = sound.layered(sound.gain_for(self.target_lufs), &c.sound, c.gain, position);
+        self.begin_at(Arc::new(mixed), 1.0, to_speakers, to_mic);
+    }
+
     pub fn preview(&mut self, clip: Arc<Sound>) {
         self.index = None;
         self.begin(clip, true, false);
@@ -99,6 +116,10 @@ impl Player {
 
     fn begin(&mut self, sound: Arc<Sound>, to_speakers: bool, to_mic: bool) {
         let gain = sound.gain_for(self.target_lufs);
+        self.begin_at(sound, gain, to_speakers, to_mic);
+    }
+
+    fn begin_at(&mut self, sound: Arc<Sound>, gain: f32, to_speakers: bool, to_mic: bool) {
         self.current = Some(Current { sound, gain, to_speakers, to_mic, base_ms: 0, since: Some(Instant::now()) });
         self.start();
     }
