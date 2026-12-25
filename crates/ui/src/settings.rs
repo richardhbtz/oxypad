@@ -65,6 +65,9 @@ impl Oxypad {
     pub fn show(&mut self, page: Page, cx: &mut Context<Self>) {
         self.cancel_capture();
         self.page = page;
+        if page == Page::Settings {
+            self.refresh_setup();
+        }
         cx.notify();
     }
 
@@ -133,6 +136,7 @@ impl Oxypad {
             .gap_4()
             .overflow_y_scroll()
             .child(div().text_size(px(18.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).child("Settings"))
+            .child(self.setup_view(cx))
             .child(
                 div()
                     .flex()

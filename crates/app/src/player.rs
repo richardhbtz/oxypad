@@ -98,6 +98,11 @@ impl Player {
         }
     }
 
+    pub fn set_speaker(&mut self, speaker: Speaker) {
+        self.stop();
+        self.speaker = Some(speaker);
+    }
+
     pub fn set_overlap(&mut self, on: bool) {
         self.overlap = on;
     }

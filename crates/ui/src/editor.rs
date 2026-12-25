@@ -1,3 +1,4 @@
+use crate::name::Name;
 use crate::widgets::px;
 use crate::{clock, Capture, Drag, Oxypad, Track, EXTENSIONS};
 use oxypad::hotkeys::Key;
@@ -8,7 +9,7 @@ use gpui::{
 use oxypad::player::Status;
 use oxypad::sound::Sound;
 use oxypad::soundlist::{Edit, Entry};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -18,6 +19,7 @@ const MAX_VOLUME: u32 = 200;
 const SHORTEST_MS: u32 = 50;
 
 pub struct Editor {
+    pub name: Name,
     entry: Entry,
     index: Option<usize>,
     original: Option<Arc<Sound>>,
@@ -56,6 +58,7 @@ impl Editor {
             Drag::ClipVolume => edit.volume = (self.volume.fraction(at) * MAX_VOLUME as f32).round() as u32,
             Drag::FadeIn => edit.fade_in_ms = (self.fade_in.fraction(at) * MAX_FADE_MS as f32) as u32,
             Drag::FadeOut => edit.fade_out_ms = (self.fade_out.fraction(at) * MAX_FADE_MS as f32) as u32,
+            Drag::Name => self.name.drag_to(at),
             Drag::Seek | Drag::Volume => {}
         }
     }
@@ -106,6 +109,7 @@ impl Oxypad {
     fn open_editor(&mut self, entry: Entry, index: Option<usize>, cx: &mut Context<Self>) {
         let path = entry.path.clone();
         self.editor = Some(Editor {
+            name: Name::new(entry.name()),
             entry,
             index,
             original: None,
@@ -150,6 +154,10 @@ impl Oxypad {
         if keep && editor.original.is_some() {
             let (start, end) = editor.range();
             let mut entry = editor.entry;
+            if let Some(name) = editor.name.changed() {
+                entry.artist.clear();
+                entry.title = if name.is_empty() { file_name(&entry.path) } else { name.to_string() };
+            }
             entry.duration = clock((end - start) as u64);
             if entry.hotkey.is_some() {
                 self.assign_hotkey(usize::MAX, entry.hotkey);
@@ -220,6 +228,9 @@ impl Oxypad {
     }
 
     pub fn editor_key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
+        if self.name_key(e, cx) {
+            return;
+        }
         match e.keystroke.key.as_str() {
             "enter" => self.finish_clip(true, cx),
             "escape" => self.finish_clip(false, cx),
@@ -306,17 +317,10 @@ impl Oxypad {
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .justify_between()
                     .gap_4()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(15.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(e.entry.title.clone()),
-                    )
+                    .child(self.name_field(&e.name, ready, cx))
                     .child(div().flex_none().text_color(rgb(t.dim)).child(status)),
             )
             .child(wave)
@@ -413,6 +417,15 @@ impl Oxypad {
             .items_center()
             .justify_center()
             .bg(rgba(0x000000a0))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if let Some(e) = &mut this.editor {
+                        e.name.leave();
+                    }
+                    cx.notify();
+                }),
+            )
             .child(card);
         self.follow_mouse(overlay, cx)
     }
@@ -468,7 +481,11 @@ impl Oxypad {
     }
 }
 
+fn file_name(path: &Path) -> String {
+    path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
+
 fn new_entry(path: PathBuf) -> Entry {
-    let title = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let title = file_name(&path);
     Entry { path, title, ..Default::default() }
 }

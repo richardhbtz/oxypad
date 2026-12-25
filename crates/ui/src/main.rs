@@ -1,7 +1,9 @@
 #![windows_subsystem = "windows"]
 
 mod editor;
+mod name;
 mod settings;
+mod setup;
 mod widgets;
 
 use gpui::{
@@ -21,6 +23,7 @@ use std::sync::{
 };
 use std::time::Duration;
 use settings::Settings;
+use setup::Setup;
 use widgets::{px, set_scale, Icons, Theme, Track, DARK, LIGHT};
 
 const EXTENSIONS: [&str; 7] = ["mp3", "m4a", "aac", "wav", "flac", "ogg", "mp4"];
@@ -49,6 +52,7 @@ enum Drag {
     ClipVolume,
     FadeIn,
     FadeOut,
+    Name,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -89,7 +93,8 @@ struct Oxypad {
     was_playing: bool,
     outputs: Arc<Outputs>,
     focus: FocusHandle,
-    _stream: Option<Box<dyn std::any::Any>>,
+    setup: Setup,
+    stream: Option<Box<dyn std::any::Any>>,
 }
 
 impl Oxypad {
@@ -108,6 +113,10 @@ impl Oxypad {
         };
         let player = Arc::new(Mutex::new(Player::new(list, speaker, Some(-18.0), 1.0)));
         player.lock().unwrap().set_overlap(!settings.stop_current);
+        let setup = Setup::read();
+        if message.is_empty() && !setup.installed() {
+            message = "Set up your microphone in Settings".into();
+        }
         let message = Arc::new(Mutex::new(message));
         let outputs = Arc::new(Outputs { speakers: true.into(), mic: true.into() });
 
@@ -159,7 +168,8 @@ impl Oxypad {
             was_playing: false,
             outputs,
             focus,
-            _stream: stream,
+            setup,
+            stream,
         };
         this.apply_hotkeys();
         this
@@ -390,7 +400,7 @@ impl Oxypad {
                 let ms = p.duration_ms() as f32 * self.seek_to;
                 p.seek(ms as u64);
             }
-            None | Some(Drag::Volume) => {}
+            None | Some(Drag::Volume | Drag::Name) => {}
             Some(_) if self.editor.as_ref().is_some_and(|e| e.previewing) => self.preview(),
             Some(_) => {}
         }
@@ -524,7 +534,7 @@ impl Oxypad {
     fn row(&self, i: usize, e: &Entry, active: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
         let selected = i == self.selected;
-        let name = if e.artist.is_empty() { e.title.clone() } else { format!("{} - {}", e.artist, e.title) };
+        let name = e.name();
         let group = SharedString::from(format!("row{i}"));
         let color = match (active, e.path.exists()) {
             (true, _) => t.accent,
@@ -793,6 +803,9 @@ impl Render for Oxypad {
 }
 
 fn main() {
+    if let Some(code) = setup::run_from_arguments() {
+        std::process::exit(code);
+    }
     gpui_platform::application().with_assets(Icons).run(|cx: &mut App| {
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         let settings = Settings::load();

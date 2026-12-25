@@ -38,17 +38,15 @@ enum Cmd {
     Send { command: String },
     #[command(about = "Show installation state")]
     Status,
-    #[command(about = "Install the microphone effect (administrator)")]
+    #[command(about = "Install the microphone effect; interrupts all sound for a moment (administrator)")]
     Install {
         #[arg(help = "Part of the microphone's name", long)]
         mic: String,
         #[arg(help = "Let Windows load unsigned audio effects, if it does not already", long)]
         allow_unsigned: bool,
     },
-    #[command(about = "Remove the effect and restore the previous settings (administrator)")]
+    #[command(about = "Remove the effect and restore the previous settings; interrupts all sound for a moment (administrator)")]
     Uninstall,
-    #[command(about = "Restart the Windows audio service; interrupts all sound (administrator)")]
-    RestartAudio,
 }
 
 use hotkeys::STOP_KEY;
@@ -155,7 +153,6 @@ fn main() -> Result<()> {
         Cmd::Status => install::status()?,
         Cmd::Install { mic, allow_unsigned } => install::install(mic, *allow_unsigned)?,
         Cmd::Uninstall => install::uninstall()?,
-        Cmd::RestartAudio => install::restart_audio()?,
     }
     Ok(())
 }

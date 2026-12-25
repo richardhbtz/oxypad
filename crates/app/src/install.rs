@@ -2,6 +2,7 @@ use anyhow::{bail, ensure, Context, Result};
 use oxypad_apo::abi::{format_guid, guid_u128, CLSID_OXYPAD, IID_APO};
 use oxypad_apo::{DEVICES_KEY, ORIGINAL_APO};
 use std::io::ErrorKind::NotFound;
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use winreg::enums::*;
@@ -68,10 +69,12 @@ fn optional<T>(r: std::io::Result<T>) -> Result<Option<T>> {
     }
 }
 
+#[derive(Clone)]
 pub struct Mic {
-    id: String,
+    pub id: String,
     pub name: String,
     pub active: bool,
+    pub installed: bool,
 }
 
 pub fn microphones() -> Result<Vec<Mic>> {
@@ -82,7 +85,8 @@ pub fn microphones() -> Result<Vec<Mic>> {
         let state: u32 = key.get_value("DeviceState").unwrap_or(0);
         let Ok(props) = key.open_subkey("Properties") else { continue };
         let text = |v| props.get_value::<String, _>(v).unwrap_or_default();
-        mics.push(Mic { id, name: format!("{} ({})", text(NAME), text(ADAPTER)), active: state == 1 });
+        let installed = uses_us(&id);
+        mics.push(Mic { id, name: format!("{} ({})", text(NAME), text(ADAPTER)), active: state == 1, installed });
     }
     Ok(mics)
 }
@@ -98,7 +102,7 @@ fn uses_us(id: &str) -> bool {
     uses(id, &our_clsid())
 }
 
-fn unsigned_allowed() -> bool {
+pub fn unsigned_allowed() -> bool {
     hklm().open_subkey(AUDIO).and_then(|k| k.get_value::<u32, _>(PROTECTED)).is_ok_and(|v| v == 1)
 }
 
@@ -107,8 +111,8 @@ pub fn status() -> Result<()> {
     println!("unsigned APOs allowed: {}", unsigned_allowed());
     println!("live APO instances:    {}", oxypad_link::HostLink::open_all().len());
     println!("microphones:");
-    for m in microphones()?.iter().filter(|m| m.active || uses_us(&m.id)) {
-        let mark = if uses_us(&m.id) { "[oxypad]" } else { "[      ]" };
+    for m in microphones()?.iter().filter(|m| m.active || m.installed) {
+        let mark = if m.installed { "[oxypad]" } else { "[      ]" };
         println!("  {mark} {}{}", m.name, if m.active { "" } else { "  (not connected)" });
     }
     Ok(())
@@ -130,6 +134,17 @@ pub fn install(filter: &str, allow_unsigned: bool) -> Result<()> {
         [] => bail!("no active microphone matches \"{filter}\"; see `oxypad status`"),
         many => bail!("\"{filter}\" matches: {}", many.iter().map(|m| &m.name[..]).collect::<Vec<_>>().join("; ")),
     };
+    install_on(mic, allow_unsigned)
+}
+
+pub fn install_by_id(id: &str, allow_unsigned: bool) -> Result<()> {
+    let mics = microphones()?;
+    let mic = mics.iter().find(|m| m.active && m.id == id).context("the microphone is no longer connected")?;
+    install_on(mic, allow_unsigned)
+}
+
+fn install_on(mic: &Mic, allow_unsigned: bool) -> Result<()> {
+    require_admin()?;
     let key = fx(&mic.id, KEY_READ | KEY_SET_VALUE)
         .context("cannot open the microphone's effect settings for writing")?;
     for v in COMPOSITE {
@@ -209,15 +224,18 @@ pub fn install(filter: &str, allow_unsigned: bool) -> Result<()> {
     if optional(key.get_value::<u32, _>(DISABLE_FX))? == Some(1) {
         println!("note: audio enhancements are turned off for this microphone in Windows; turn them on in Sound settings");
     }
-    println!("run `oxypad restart-audio` (or reboot) to load it");
-    Ok(())
+    restart_audio()
 }
 
 pub fn uninstall() -> Result<()> {
     require_admin()?;
     remove(&current())?;
     remove(&renamed_from())?;
-    println!("uninstalled; run `oxypad restart-audio` (or reboot), then delete {}", install_dir().display());
+    restart_audio()?;
+    if install_dir().exists() {
+        std::fs::remove_dir_all(install_dir()).ok();
+    }
+    println!("uninstalled");
     Ok(())
 }
 
@@ -251,13 +269,49 @@ fn remove(old: &Identity) -> Result<()> {
     Ok(())
 }
 
-pub fn restart_audio() -> Result<()> {
-    require_admin()?;
+fn restart_audio() -> Result<()> {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let ok = Command::new("powershell.exe")
         .args(["-NoProfile", "-Command", "Restart-Service -Name Audiosrv -Force -ErrorAction Stop"])
+        .creation_flags(CREATE_NO_WINDOW)
         .status()?
         .success();
-    ensure!(ok, "could not restart the Windows audio service; reboot instead");
+    ensure!(ok, "the change was made, but Windows audio could not be restarted; reboot to finish");
     println!("Windows audio restarted");
     Ok(())
+}
+
+pub fn run_elevated(arguments: &str) -> Result<bool> {
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_CANCELLED};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
+    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+
+    let program = oxypad_link::wide(&std::env::current_exe()?.to_string_lossy());
+    let (verb, arguments) = (oxypad_link::wide("runas"), oxypad_link::wide(arguments));
+    unsafe {
+        let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+        info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+        info.lpVerb = verb.as_ptr();
+        info.lpFile = program.as_ptr();
+        info.lpParameters = arguments.as_ptr();
+        if ShellExecuteExW(&mut info) == 0 {
+            if GetLastError() == ERROR_CANCELLED {
+                bail!("Cancelled");
+            }
+            return Err(std::io::Error::last_os_error().into());
+        }
+        ensure!(!info.hProcess.is_null(), "Could not start the installer");
+        WaitForSingleObject(info.hProcess, INFINITE);
+        let mut code = 1;
+        GetExitCodeProcess(info.hProcess, &mut code);
+        CloseHandle(info.hProcess);
+        Ok(code == 0)
+    }
+}
+
+pub fn show_error(text: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_SETFOREGROUND};
+    let (text, title) = (oxypad_link::wide(text), oxypad_link::wide("Oxypad"));
+    unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONERROR | MB_SETFOREGROUND) };
 }

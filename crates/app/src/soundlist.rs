@@ -20,6 +20,15 @@ pub struct Edit {
     pub volume: u32,
 }
 
+impl Entry {
+    pub fn name(&self) -> String {
+        match self.artist.is_empty() {
+            true => self.title.clone(),
+            false => format!("{} - {}", self.artist, self.title),
+        }
+    }
+}
+
 impl Default for Edit {
     fn default() -> Edit {
         Edit { start_ms: 0, end_ms: 0, fade_in_ms: 0, fade_out_ms: 0, volume: 100 }
