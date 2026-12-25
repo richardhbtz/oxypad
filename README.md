@@ -65,3 +65,7 @@ To remove it from your microphone, go to **Settings** and click **Uninstall**.
 
 Contributions to this project are welcome. If you find a bug or would like to suggest a new feature, please open an
 issue on this repository.
+
+## 📜 License
+
+This project is licensed under the MIT License. See the [LICENSE](./LICENSE) file for details.
