@@ -1,0 +1,73 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.find.outputs.version }}
+      commit: ${{ steps.find.outputs.commit }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          found=$(jq -r '[.commits[] | {id, version: (.message | split("\n")[0] | capture("(^|\\s)v(?<v>[0-9]+\\.[0-9]+\\.[0-9]+)(\\s|$)") | .v)}] | last // empty | "\(.version) \(.id)"' "$GITHUB_EVENT_PATH")
+          [ -n "$found" ] || exit 0
+          read -r version commit <<< "$found"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::v$version is already released"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      COMMIT: ${{ needs.version.outputs.commit }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.commit }}
+      - name: Update Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build
+        run: |
+          sed -i "s/^version = \".*\"/version = \"$VERSION\"/" Cargo.toml
+          cargo build --release --workspace
+      - name: Portable
+        shell: pwsh
+        run: |
+          $folder = "dist/oxypad-$env:VERSION-portable"
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          Copy-Item target/release/oxypad-ui.exe, target/release/oxypad.exe, target/release/oxypad_apo.dll, LICENSE $folder
+          Copy-Item crates/ui/icons/LICENSE "$folder/LICENSE-icons"
+          Compress-Archive $folder "$folder.zip"
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DVersion=$env:VERSION" installer\oxypad.iss
+          exit $LASTEXITCODE
+      - name: Release
+        run: gh release create "v$VERSION" "dist/oxypad-$VERSION-setup.exe" "dist/oxypad-$VERSION-portable.zip" --target "$COMMIT" --title "v$VERSION" --notes ""

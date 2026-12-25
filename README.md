@@ -14,8 +14,8 @@ Works on **Windows**, no virtual cable needed
 
 ## ⚡️ Quick start
 
-1. Download oxypad from [Releases](https://github.com/richardhbtz/oxypad/releases) or [build](#️-building) it, then open
-   `oxypad-ui.exe`
+1. Download the installer or the portable version from [Releases](https://github.com/richardhbtz/oxypad/releases), or
+   [build](#️-building) it, then open oxypad
 2. Go to **Settings** and click **Install** next to your microphone
 3. Drop some sounds in and talk to your friends
 
