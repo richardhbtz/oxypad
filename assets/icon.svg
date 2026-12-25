@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs><linearGradient id="pad" x2="0" y2="1"><stop stop-color="#323232"/><stop offset="1" stop-color="#181818"/></linearGradient><linearGradient id="rust" x2="0" y2="1"><stop stop-color="#e88654"/><stop offset="1" stop-color="#be4e26"/></linearGradient></defs>
+  <rect x="2" y="2" width="1020" height="1020" rx="230" fill="url(#pad)" stroke="#fff" stroke-opacity=".35" stroke-width="4"/>
+  <path fill="#f4f4f4" d="M194.6 512.0A317.4 317.4 0 0 1 297.0 278.5V745.5A317.4 317.4 0 0 1 194.6 512.0Z"/>
+  <path fill="#f4f4f4" d="M327.7 253.6A317.4 317.4 0 0 1 430.1 205.3V818.7A317.4 317.4 0 0 1 327.7 770.4Z"/>
+  <path fill="url(#rust)" d="M460.8 198.7A317.4 317.4 0 0 1 563.2 198.7V825.3A317.4 317.4 0 0 1 460.8 825.3Z"/>
+  <path fill="#f4f4f4" d="M593.9 205.3A317.4 317.4 0 0 1 696.3 253.6V770.4A317.4 317.4 0 0 1 593.9 818.7Z"/>
+  <path fill="#f4f4f4" d="M727.0 278.5A317.4 317.4 0 0 1 829.4 512.0V512.0A317.4 317.4 0 0 1 727.0 745.5Z"/>
+</svg>

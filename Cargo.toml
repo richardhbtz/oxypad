@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["crates/link", "crates/apo", "crates/app", "crates/ui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[profile.release]
+debug = 1

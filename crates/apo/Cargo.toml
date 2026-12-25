@@ -1,0 +1,13 @@
+[package]
+name = "oxypad-apo"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "oxypad_apo"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+oxypad-link = { path = "../link" }
+rtrb = "0.3"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Registry"] }
