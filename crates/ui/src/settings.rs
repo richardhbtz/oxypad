@@ -1,7 +1,7 @@
 use crate::widgets::{px, set_scale, DARK, LIGHT};
 use crate::{Oxypad, Page};
-use gpui::{div, prelude::*, rgb, size, Context, FontWeight, Window};
-use oxypad::soundlist;
+use gpui::{div, prelude::*, rgb, size, Context, Div, FontWeight, Stateful, Window};
+use oxypad::{autostart, soundlist};
 use std::path::PathBuf;
 
 const SCALES: [u32; 7] = [90, 100, 110, 125, 150, 175, 200];
@@ -95,6 +95,14 @@ impl Oxypad {
         cx.notify();
     }
 
+    fn toggle_autostart(&mut self, cx: &mut Context<Self>) {
+        if let Err(e) = autostart::set(!self.autostart) {
+            *self.message.lock().unwrap() = format!("{e:#}");
+        }
+        self.autostart = autostart::enabled();
+        cx.notify();
+    }
+
     pub fn settings_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
         let choices = SCALES.map(|scale| {
@@ -114,18 +122,6 @@ impl Oxypad {
                 .child(format!("{scale}%"))
                 .on_click(cx.listener(move |this, _, window, cx| this.change_scale(scale, window, cx)))
         });
-        let on = self.settings.stop_current;
-        let switch = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .w(px(38.))
-            .h(px(22.))
-            .p(px(3.))
-            .rounded_full()
-            .bg(rgb(if on { t.accent } else { t.raised }))
-            .when(on, |d| d.justify_end())
-            .child(div().size(px(16.)).rounded_full().bg(rgb(if on { t.on_accent } else { t.dim })));
         div()
             .id("settings")
             .flex()
@@ -149,25 +145,50 @@ impl Oxypad {
                     .child(div().flex().flex_wrap().gap_1().children(choices)),
             )
             .child(
-                div()
-                    .id("stop-current")
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_4()
-                    .p_4()
-                    .rounded_lg()
-                    .bg(rgb(t.panel))
-                    .cursor_pointer()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().font_weight(FontWeight::MEDIUM).child("Stop the current sound when a new one starts"))
-                            .child(div().text_size(px(12.)).text_color(rgb(t.dim)).child("When off, sounds play over each other")),
-                    )
-                    .child(switch)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_stop_current(cx))),
+                self.switch_row(
+                    "stop-current",
+                    "Stop the current sound when a new one starts",
+                    "When off, sounds play over each other",
+                    self.settings.stop_current,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_stop_current(cx))),
             )
+            .child(
+                self.switch_row("autostart", "Start with Windows", "Opens in the tray when you sign in", self.autostart)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_autostart(cx))),
+            )
+    }
+
+    fn switch_row(&self, id: &'static str, title: &'static str, note: &'static str, on: bool) -> Stateful<Div> {
+        let t = self.theme;
+        let switch = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .w(px(38.))
+            .h(px(22.))
+            .p(px(3.))
+            .rounded_full()
+            .bg(rgb(if on { t.accent } else { t.raised }))
+            .when(on, |d| d.justify_end())
+            .child(div().size(px(16.)).rounded_full().bg(rgb(if on { t.on_accent } else { t.dim })));
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_4()
+            .p_4()
+            .rounded_lg()
+            .bg(rgb(t.panel))
+            .cursor_pointer()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                    .child(div().text_size(px(12.)).text_color(rgb(t.dim)).child(note)),
+            )
+            .child(switch)
     }
 }

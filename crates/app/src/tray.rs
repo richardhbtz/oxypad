@@ -19,6 +19,7 @@ const QUIT: usize = 2;
 
 static ICON_SHOWN: AtomicBool = AtomicBool::new(false);
 static QUITTING: AtomicBool = AtomicBool::new(false);
+static UNOPENED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static MAIN: Cell<HWND> = const { Cell::new(null_mut()) };
@@ -30,12 +31,10 @@ pub struct Tray {
 }
 
 impl Tray {
-    /// Adds the tray icon that controls the window `main`.
-    pub fn start(main: isize) -> Option<Tray> {
+    pub fn start(main: isize, hidden: bool) -> Option<Tray> {
         let (ready, started) = channel();
         std::thread::spawn(move || unsafe {
             MAIN.set(main as HWND);
-            // Explorer broadcasts this when it restarts and has lost every icon.
             TASKBAR_CREATED.set(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));
             let class = wide(CLASS);
             let instance = GetModuleHandleW(null());
@@ -44,12 +43,12 @@ impl Tray {
             info.hInstance = instance;
             info.lpszClassName = class.as_ptr();
             RegisterClassW(&info);
-            // Not a message-only window: those miss broadcasts.
             let window = CreateWindowExW(
                 WS_EX_TOOLWINDOW, class.as_ptr(), null(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), instance, null(),
             );
             if !window.is_null() {
                 add_icon(window);
+                UNOPENED.store(hidden && ICON_SHOWN.load(Acquire), Release);
             }
             let _ = ready.send(window as isize);
             if window.is_null() {
@@ -63,8 +62,6 @@ impl Tray {
         started.recv().ok().filter(|w| *w != 0).map(|window| Tray { window })
     }
 
-    /// Hides the main window. False when it should close instead: the user chose Quit, or there is no icon to
-    /// bring the window back with.
     pub fn hide(&self) -> bool {
         !QUITTING.load(Acquire)
             && ICON_SHOWN.load(Acquire)
@@ -72,7 +69,10 @@ impl Tray {
     }
 }
 
-/// Shows the window of an Oxypad that is already running. False if there is none.
+pub fn unopened() -> bool {
+    UNOPENED.load(Acquire)
+}
+
 pub fn show_running() -> bool {
     unsafe {
         let window = FindWindowW(wide(CLASS).as_ptr(), null());
@@ -99,7 +99,6 @@ unsafe fn add_icon(window: HWND) {
     data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     data.uCallbackMessage = CLICKED;
     let (width, height) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
-    // Icon 1 is the one build.rs embeds.
     data.hIcon = LoadImageW(GetModuleHandleW(null()), 1 as _, IMAGE_ICON, width, height, LR_SHARED) as _;
     for (to, from) in data.szTip.iter_mut().zip(wide("Oxypad")) {
         *to = from;
@@ -108,6 +107,9 @@ unsafe fn add_icon(window: HWND) {
 }
 
 unsafe fn show_main() {
+    if UNOPENED.swap(false, AcqRel) {
+        return;
+    }
     let main = MAIN.get();
     let command = if IsIconic(main) != 0 { SW_RESTORE } else { SW_SHOW };
     ShowWindowAsync(main, command);
@@ -127,7 +129,6 @@ unsafe fn menu(window: HWND) {
     SetMenuDefaultItem(menu, OPEN as u32, 0);
     let mut at = POINT { x: 0, y: 0 };
     GetCursorPos(&mut at);
-    // Without this the menu stays open when the user clicks elsewhere.
     SetForegroundWindow(window);
     let chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, window, null());
     DestroyMenu(menu);

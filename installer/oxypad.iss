@@ -38,6 +38,9 @@ Source: "..\crates\ui\icons\LICENSE"; DestDir: "{app}"; DestName: "LICENSE-icons
 Name: "{autoprograms}\Oxypad"; Filename: "{app}\oxypad-ui.exe"
 Name: "{autodesktop}\Oxypad"; Filename: "{app}\oxypad-ui.exe"; Tasks: desktopicon
 
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Oxypad"; Flags: dontcreatekey uninsdeletevalue
+
 [Run]
 Filename: "{app}\oxypad-ui.exe"; Description: "{cm:LaunchProgram,Oxypad}"; Flags: nowait postinstall skipifsilent
 

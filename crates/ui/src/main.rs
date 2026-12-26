@@ -15,7 +15,7 @@ use oxypad::hotkeys::{self, Hotkeys, Key, STOP_KEY};
 use oxypad::player::{Player, Status};
 use oxypad::soundlist::{self, Entry};
 use oxypad::tray::{self, Tray};
-use oxypad::{remote, speaker::Speaker};
+use oxypad::{autostart, remote, speaker::Speaker};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -81,6 +81,7 @@ struct Oxypad {
     hotkeys_on: bool,
     capture: Option<Capture>,
     settings: Settings,
+    autostart: bool,
     page: Page,
     theme: &'static Theme,
     selected: usize,
@@ -100,7 +101,7 @@ struct Oxypad {
 }
 
 impl Oxypad {
-    fn new(settings: Settings, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(settings: Settings, hidden: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut message = String::new();
         let list = soundlist::own_path()
             .and_then(|p| soundlist::load(&p))
@@ -138,7 +139,16 @@ impl Oxypad {
                     }
                 }
             }));
-            Self::close_to_tray(window, cx);
+            Self::close_to_tray(hidden, window, cx);
+        }
+        if hidden {
+            cx.spawn_in(window, async move |this, cx| {
+                while tray::unopened() {
+                    cx.background_executor().timer(Duration::from_millis(100)).await;
+                }
+                let _ = this.update_in(cx, |_, window, _| window.activate_window());
+            })
+            .detach();
         }
 
         cx.spawn(async move |this, cx| loop {
@@ -159,6 +169,7 @@ impl Oxypad {
             selected: 0,
             theme: if settings.light { &LIGHT } else { &DARK },
             settings,
+            autostart: autostart::enabled(),
             page: Page::Sounds,
             drag: None,
             editor: None,
@@ -178,12 +189,11 @@ impl Oxypad {
         this
     }
 
-    fn close_to_tray(window: &Window, cx: &Context<Self>) {
+    fn close_to_tray(hidden: bool, window: &Window, cx: &Context<Self>) {
         let Ok(RawWindowHandle::Win32(handle)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) else { return };
-        let Some(tray) = Tray::start(handle.hwnd.get()) else { return };
+        let Some(tray) = Tray::start(handle.hwnd.get(), hidden) else { return };
         let this = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| {
-            // Capturing a hotkey turns the others off, and a hidden window never renders to notice it lost focus.
             let _ = this.update(cx, |this, _| this.cancel_capture());
             !tray.hide()
         });
@@ -820,10 +830,11 @@ fn main() {
     if let Some(code) = setup::run_from_arguments() {
         std::process::exit(code);
     }
+    let hidden = std::env::args().any(|a| a == autostart::HIDDEN);
     if tray::show_running() {
         return;
     }
-    gpui_platform::application().with_assets(Icons).run(|cx: &mut App| {
+    gpui_platform::application().with_assets(Icons).run(move |cx: &mut App| {
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         let settings = Settings::load();
         set_scale(settings.scale);
@@ -831,11 +842,12 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                show: !hidden,
                 window_min_size: Some(size(px(720.), px(360.))),
                 titlebar: Some(TitlebarOptions { title: Some("Oxypad".into()), ..Default::default() }),
                 ..Default::default()
             },
-            |window, cx| cx.new(|cx| Oxypad::new(settings, window, cx)),
+            move |window, cx| cx.new(|cx| Oxypad::new(settings, hidden, window, cx)),
         )
         .detach_and_log_err(cx);
         cx.activate(true);

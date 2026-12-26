@@ -1,3 +1,4 @@
+pub mod autostart;
 pub mod hotkeys;
 pub mod install;
 pub mod player;
