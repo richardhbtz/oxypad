@@ -14,7 +14,9 @@ use gpui::{
 use oxypad::hotkeys::{self, Hotkeys, Key, STOP_KEY};
 use oxypad::player::{Player, Status};
 use oxypad::soundlist::{self, Entry};
+use oxypad::tray::{self, Tray};
 use oxypad::{remote, speaker::Speaker};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{
@@ -136,6 +138,7 @@ impl Oxypad {
                     }
                 }
             }));
+            Self::close_to_tray(window, cx);
         }
 
         cx.spawn(async move |this, cx| loop {
@@ -173,6 +176,17 @@ impl Oxypad {
         };
         this.apply_hotkeys();
         this
+    }
+
+    fn close_to_tray(window: &Window, cx: &Context<Self>) {
+        let Ok(RawWindowHandle::Win32(handle)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) else { return };
+        let Some(tray) = Tray::start(handle.hwnd.get()) else { return };
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            // Capturing a hotkey turns the others off, and a hidden window never renders to notice it lost focus.
+            let _ = this.update(cx, |this, _| this.cancel_capture());
+            !tray.hide()
+        });
     }
 
     fn player(&self) -> MutexGuard<'_, Player> {
@@ -805,6 +819,9 @@ impl Render for Oxypad {
 fn main() {
     if let Some(code) = setup::run_from_arguments() {
         std::process::exit(code);
+    }
+    if tray::show_running() {
+        return;
     }
     gpui_platform::application().with_assets(Icons).run(|cx: &mut App| {
         cx.on_window_closed(|cx, _| cx.quit()).detach();

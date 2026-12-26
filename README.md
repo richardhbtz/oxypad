@@ -40,6 +40,9 @@ Visual Studio C++ build tools installed on your machine.
 Drop audio files on the window or click **Add sounds**. Each one opens in the clip editor, where you can trim it, add
 fades, change its volume and set a hotkey. The original file is never changed.
 
+Closing the window keeps oxypad in the tray, so your hotkeys still work. To exit, right-click the tray icon and click
+**Quit**.
+
 Supports `mp3`, `m4a`, `aac`, `mp4`, `wav`, `flac` and `ogg`.
 
 ## 📌 Good to know

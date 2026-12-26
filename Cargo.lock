@@ -3701,6 +3701,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "oxypad",
+ "raw-window-handle",
  "winresource",
 ]
 
